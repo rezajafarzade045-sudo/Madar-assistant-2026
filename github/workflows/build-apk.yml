@@ -3,40 +3,61 @@ name: Build Madar APK
 on:
   workflow_dispatch:
   push:
-    branches: [ "main" ]
+    branches: [ main ]
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: دریافت فایل‌های مخزن
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: تنظیم جاوا
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
+      - name: تنظیم Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install SDK
+      - name: نصب ابزارهای Android
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Set up Gradle
+      - name: پیدا کردن و استخراج پروژه مدار
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE="$(find . -maxdepth 2 -type f -iname '*PhoneBuild*.zip' -print -quit)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: فایل ZIP پروژه PhoneBuild در مخزن پیدا نشد."
+            find . -maxdepth 3 -type f -iname '*.zip' -print
+            exit 1
+          fi
+          mkdir -p extracted
+          unzip -oq "$ZIP_FILE" -d extracted
+          SETTINGS_FILE="$(find extracted -type f -name settings.gradle -print -quit)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle پیدا نشد."
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: تنظیم Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Extract project
-        run: unzip -o MadarVoiceAssistant_PhoneBuild.zip -d project
+      - name: ساخت برنامه
+        run: gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
 
-      - name: Build APK
-        run: gradle --no-daemon -p project/MadarVoiceAssistant assembleDebug
-
-      - name: Upload APK
+      - name: ذخیره فایل نصب APK
         uses: actions/upload-artifact@v4
         with:
           name: Madar-APK
-          path: project/MadarVoiceAssistant/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
